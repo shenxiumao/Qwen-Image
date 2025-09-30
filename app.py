@@ -3,6 +3,7 @@ import argparse
 import gradio as gr
 import torch
 import random
+import tempfile
 from PIL import Image
 from diffusers import QwenImageEditPlusPipeline, DiffusionPipeline
 import zipfile
@@ -74,14 +75,14 @@ def load_pipeline(model_path: str, pipeline_type: str = "edit"):
     if GPU_COUNT >= 2:
         if hasattr(pipe, "enable_attention_slicing"):
             pipe.enable_attention_slicing()
-        if hasattr(pipe, "enable_vae_slicing"):
-            pipe.enable_vae_slicing()
+        if hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_slicing"):
+            pipe.vae.enable_slicing()
     else:
         pipe = pipe.to(DEVICE)
         if hasattr(pipe, "enable_attention_slicing"):
             pipe.enable_attention_slicing()
-        if hasattr(pipe, "enable_vae_slicing"):
-            pipe.enable_vae_slicing()
+        if hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_slicing"):
+            pipe.vae.enable_slicing()
 
     pipe.set_progress_bar_config(disable=None)
 
@@ -205,15 +206,18 @@ def infer_text2img(
     
     # If multiple images, create a zip file
     if num_images > 1:
-        zip_buffer = BytesIO()
-        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
+        # Create a temporary file for the ZIP
+        temp_zip = tempfile.NamedTemporaryFile(delete=False, suffix='.zip')
+        temp_zip_path = temp_zip.name
+        temp_zip.close()
+        
+        with zipfile.ZipFile(temp_zip_path, 'w', zipfile.ZIP_DEFLATED) as zip_file:
             for i, img in enumerate(generated_images):
                 img_buffer = BytesIO()
                 img.save(img_buffer, format='PNG')
                 zip_file.writestr(f"generated_image_{i+1}_seed_{base_seed + i}.png", img_buffer.getvalue())
         
-        zip_buffer.seek(0)
-        return generated_images[0], zip_buffer.getvalue()
+        return generated_images[0], temp_zip_path
     else:
         return generated_images[0], None
 
